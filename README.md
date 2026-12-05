@@ -1,11 +1,11 @@
 # agents.nvim
 
-Run coding agents (opencode, Claude Code, codex) in a Ghostty split next to
-Neovim, Cursor-style. All of them keep running in the background; one is
-visible at a time, with a thin clickable tab bar at the top of the pane.
+Run coding agents (Claude Code, Codex, OpenCode) in a Ghostty split next to
+Neovim, Cursor-style. Click **+** in the pane's thin tab bar to add an agent
+from a dropdown; each one keeps running in its own tab, one visible at a time.
 
 ```
-┌──────────── nvim ────────────┬─ ● opencode  claude  codex ┐
+┌──────────── nvim ────────────┬─ ● claude   codex   +  ────┐
 │                              │                            │
 │  your code                   │  the active agent's TUI    │
 │                              │                            │
@@ -59,23 +59,25 @@ Every agent can see what you're doing in Neovim:
 | Key / command    | What it does                                           |
 | ---------------- | ------------------------------------------------------ |
 | click a tab      | switch agent                                           |
-| `<C-.>`          | pick an agent and focus the pane                       |
+| click `+`        | add an agent (Claude Code / Codex / OpenCode)          |
+| `<C-.>`          | pick an agent to add or switch to, and focus the pane  |
 | `<leader>cc`     | send the visual selection to the visible agent         |
 | `:Agent [name]`  | open the split, optionally switching to an agent       |
 | `:AgentSend`     | send a range to the visible agent                      |
 
-Nothing starts until you first use it (`<C-.>`, `<leader>cc` or `:Agent`);
-set `auto_open = true` to open the split when Neovim starts. It closes
-when Neovim quits.
+Nothing starts until you pick an agent (`<C-.>`, `<leader>cc` or `:Agent`).
+The split closes when the last agent exits or Neovim quits. Set
+`auto_open = true` to start the first installed agent with Neovim.
 
 ## Options
 
 ```lua
 {
-  harnesses = { "opencode", "claude", "codex" }, -- tab order; missing ones are skipped
+  harnesses = { "claude", "codex", "opencode" }, -- offered in the + menu, in order
+  labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode" },
   args = {},             -- extra arguments per harness
   width = 0.33,          -- fraction of the window for the split
-  auto_open = false,     -- open the split on startup
+  auto_open = false,     -- start the first installed agent on startup
   autoread = true,       -- reload buffers the agents change
   keys = { pick = "<C-.>", send = "<leader>cc" }, -- false to disable
 }

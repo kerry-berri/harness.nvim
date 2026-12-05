@@ -2,7 +2,8 @@
 --
 -- The split runs a private tmux session with one window per harness, so all
 -- of them keep running but only one is visible. The thin tab bar at the top
--- of the pane is tmux's status line: click a tab to switch.
+-- of the pane is tmux's status line: click a tab to switch, click + to add
+-- an agent from a dropdown. The split closes when the last agent exits.
 --
 -- Editor awareness: claudecode.nvim runs Claude Code's IDE server inside
 -- Neovim. claude connects to it natively (selection, diagnostics, diffs);
@@ -12,14 +13,16 @@
 local M = {}
 
 local defaults = {
-  -- Harnesses, in tab order. Ones that are not installed are skipped.
-  harnesses = { "opencode", "claude", "codex" },
+  -- Harnesses offered in the + menu and the picker, in order.
+  harnesses = { "claude", "codex", "opencode" },
+  -- Display names in the menu.
+  labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode" },
   -- Extra arguments per harness, e.g. { opencode = { "--auto" } }.
   args = {},
   -- Fraction of the window the agent split takes.
   width = 0.33,
-  -- Open the split and start the harnesses when Neovim starts. When false
-  -- they start on first use (<C-.>, <leader>cc or :Agent).
+  -- Start the first installed harness when Neovim starts. When false
+  -- nothing starts until you pick one (<C-.>, <leader>cc or :Agent).
   auto_open = false,
   -- Reload buffers that the agents change on disk.
   autoread = true,
@@ -45,6 +48,7 @@ set -g status-position top
 set -g status-justify left
 set -g status-left ""
 set -g status-right ""
+set -g status-format[0] "#[align=left]#{W:#[range=window|#{window_index}]#{T:window-status-format}#[norange default],#[range=window|#{window_index}]#{T:window-status-current-format}#[norange default]}#[range=user|plus fg=default]  +  #[norange default]"
 set -g status-style "bg=default,fg=colour244"
 set -g window-status-format "  #W  "
 set -g window-status-current-format "  #[bold,fg=default]● #W  "
@@ -81,14 +85,17 @@ local function ghostty(lines)
   return vim.v.shell_error == 0, vim.trim(out)
 end
 
-local function installed()
-  local names = {}
-  for _, name in ipairs(config.harnesses) do
-    if vim.fn.exepath(name) ~= "" then
-      names[#names + 1] = name
-    end
-  end
-  return names
+local function installed(name)
+  return vim.fn.exepath(name) ~= ""
+end
+
+local function label(name)
+  return config.labels[name] or name
+end
+
+-- tmux double-quoted string.
+local function tq(str)
+  return '"' .. str:gsub('[\\"$]', "\\%0") .. '"'
 end
 
 -- Port of claudecode.nvim's IDE server, if it is running.
@@ -152,36 +159,54 @@ local function active_window()
   return ok and out or nil
 end
 
--- Start the tmux session, adding any harness whose window is missing.
-local function ensure_session()
-  local names = installed()
-  if #names == 0 then
-    notify("none of " .. table.concat(config.harnesses, ", ") .. " is installed", vim.log.levels.ERROR)
+-- tmux arguments that start `name` in a window of that name.
+local function window_args(name)
+  local cmd, env = launch(name)
+  return vim.list_extend(vim.list_extend({ "-n", name, "-c", vim.fn.getcwd() }, env), { cmd })
+end
+
+-- Mouse bindings: click a tab to switch, click + for the add-agent menu.
+local function mouse_bindings()
+  local items = {}
+  for i, name in ipairs(config.harnesses) do
+    if installed(name) then
+      local cmd = { "new-window", "-S", "-t", session }
+      vim.list_extend(cmd, window_args(name))
+      local str = table.concat(vim.tbl_map(tq, cmd), " ")
+      vim.list_extend(items, { tq(label(name)), tostring(i), "{ " .. str .. " }" })
+    else
+      vim.list_extend(items, { tq("-" .. label(name) .. " (not installed)"), '""', '""' })
+    end
+  end
+  return {
+    "bind -n MouseDown1Status if -F '#{==:#{mouse_status_range},plus}' {",
+    '  display-menu -T "#[align=centre] Add agent " -x M -y S ' .. table.concat(items, " "),
+    "} {",
+    "  select-window -t =",
+    "}",
+  }
+end
+
+local function create_session(name)
+  local conf = vim.fn.tempname()
+  vim.fn.writefile(vim.list_extend(vim.split(tmux_conf, "\n"), mouse_bindings()), conf)
+  local ok, err = tmux("-f", conf, "new-session", "-d", "-s", session, unpack(window_args(name)))
+  if not ok then
+    notify("could not start tmux: " .. err, vim.log.levels.ERROR)
+  end
+  return ok
+end
+
+-- Make sure `name` runs in the session, selecting its tab.
+local function ensure(name)
+  if not installed(name) then
+    notify(label(name) .. " is not installed", vim.log.levels.ERROR)
     return false
   end
-  local cwd = vim.fn.getcwd()
   if not session_alive() then
-    local conf = vim.fn.tempname()
-    vim.fn.writefile(vim.split(tmux_conf, "\n"), conf)
-    local cmd, env = launch(names[1])
-    local ok, err = tmux("-f", conf, "new-session", "-d", "-s", session, "-n", names[1], "-c", cwd,
-      unpack(vim.list_extend(env, { cmd })))
-    if not ok then
-      notify("could not start tmux: " .. err, vim.log.levels.ERROR)
-      return false
-    end
+    return create_session(name)
   end
-  local have = {}
-  for _, w in ipairs(windows()) do
-    have[w] = true
-  end
-  for _, name in ipairs(names) do
-    if not have[name] then
-      local cmd, env = launch(name)
-      tmux("new-window", "-d", "-t", session, "-n", name, "-c", cwd, unpack(vim.list_extend(env, { cmd })))
-    end
-  end
-  return true
+  return (tmux("new-window", "-S", "-t", session, unpack(window_args(name))))
 end
 
 local function pane_alive()
@@ -206,7 +231,7 @@ end
 
 -- Open the Ghostty split attached to the tmux session (or focus it).
 local function open_pane(focus)
-  if not ensure_session() then
+  if not session_alive() then
     return false
   end
   if pane_alive() then
@@ -246,31 +271,40 @@ local function open_pane(focus)
   return true
 end
 
---- Open the split (if needed), switch to `name` (optional) and focus it.
+--- Start `name` if needed, show it in the split and focus it. Without a
+--- name, focus the split, or offer the picker if nothing is running.
 function M.open(name)
-  if not open_pane(false) then
-    return
-  end
   if name and name ~= "" then
-    tmux("select-window", "-t", session .. ":=" .. name)
+    if not ensure(name) then
+      return
+    end
+  elseif not session_alive() then
+    return M.pick()
   end
-  focus_pane()
+  if open_pane(false) then
+    focus_pane()
+  end
 end
 
---- Pick a harness with vim.ui.select.
-function M.pick()
-  if not ensure_session() then
-    return
+--- Pick a harness to start or switch to. Calls `on_done(name)` once it runs.
+function M.pick(on_done)
+  local running = {}
+  for _, w in ipairs(session_alive() and windows() or {}) do
+    running[w] = true
   end
-  local active = active_window()
-  vim.ui.select(windows(), {
+  local active = session_alive() and active_window() or nil
+  vim.ui.select(config.harnesses, {
     prompt = "Agent",
     format_item = function(name)
-      return (name == active and "● " or "  ") .. name
+      local mark = name == active and "● " or running[name] and "○ " or "+ "
+      return mark .. label(name) .. (installed(name) and "" or "  (not installed)")
     end,
   }, function(choice)
     if choice then
       M.open(choice)
+      if on_done and session_alive() then
+        on_done(choice)
+      end
     end
   end)
 end
@@ -278,6 +312,17 @@ end
 --- Send lines to the visible harness, then focus it. claude gets them as an
 --- IDE at-mention; the others get a bracketed paste.
 function M.send(first, last)
+  if not session_alive() then
+    -- Nothing running yet: pick an agent, then send once it has started.
+    local buf = vim.api.nvim_get_current_buf()
+    return M.pick(function()
+      vim.defer_fn(function()
+        vim.api.nvim_buf_call(buf, function()
+          M.send(first, last)
+        end)
+      end, 2500)
+    end)
+  end
   if not open_pane(false) then
     return
   end
@@ -363,7 +408,13 @@ function M.setup(opts)
   })
 
   if config.auto_open and #vim.api.nvim_list_uis() > 0 and vim.env.TERM_PROGRAM == "ghostty" then
-    open_pane(false)
+    for _, name in ipairs(config.harnesses) do
+      if installed(name) then
+        ensure(name)
+        open_pane(false)
+        break
+      end
+    end
   end
 end
 
