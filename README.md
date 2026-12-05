@@ -64,7 +64,9 @@ Every agent can see what you're doing in Neovim:
 | `:Agent [name]`  | open the split, optionally switching to an agent       |
 | `:AgentSend`     | send a range to the visible agent                      |
 
-The split opens when Neovim starts and closes when it quits.
+Nothing starts until you first use it (`<C-.>`, `<leader>cc` or `:Agent`);
+set `auto_open = true` to open the split when Neovim starts. It closes
+when Neovim quits.
 
 ## Options
 
@@ -73,7 +75,7 @@ The split opens when Neovim starts and closes when it quits.
   harnesses = { "opencode", "claude", "codex" }, -- tab order; missing ones are skipped
   args = {},             -- extra arguments per harness
   width = 0.33,          -- fraction of the window for the split
-  auto_open = true,      -- open the split on startup
+  auto_open = false,     -- open the split on startup
   autoread = true,       -- reload buffers the agents change
   keys = { pick = "<C-.>", send = "<leader>cc" }, -- false to disable
 }

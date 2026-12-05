@@ -18,8 +18,9 @@ local defaults = {
   args = {},
   -- Fraction of the window the agent split takes.
   width = 0.33,
-  -- Open the split when Neovim starts (only inside Ghostty).
-  auto_open = true,
+  -- Open the split and start the harnesses when Neovim starts. When false
+  -- they start on first use (<C-.>, <leader>cc or :Agent).
+  auto_open = false,
   -- Reload buffers that the agents change on disk.
   autoread = true,
   -- Set a key to false to skip that mapping.
