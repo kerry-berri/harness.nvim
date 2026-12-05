@@ -1,4 +1,4 @@
--- agents.nvim: agent harnesses in one Ghostty split to the right of Neovim.
+-- harness.nvim: agent harnesses in one Ghostty split to the right of Neovim.
 --
 -- The split runs a private tmux session with one window per harness, so all
 -- of them keep running but only one is visible. The thin tab bar at the top
@@ -7,7 +7,7 @@
 --
 -- Editor awareness: claudecode.nvim runs Claude Code's IDE server inside
 -- Neovim. claude connects to it natively (selection, diagnostics, diffs);
--- opencode and codex reach the same tools through bin/agents-mcp-bridge.mjs
+-- opencode and codex reach the same tools through bin/harness-mcp-bridge.mjs
 -- as an MCP server named "nvim". Files the agents edit reload automatically.
 
 local M = {}
@@ -22,7 +22,7 @@ local defaults = {
   -- Fraction of the window the agent split takes.
   width = 0.33,
   -- Start the first installed harness when Neovim starts. When false
-  -- nothing starts until you pick one (<C-.>, <leader>cc or :Agent).
+  -- nothing starts until you pick one (<C-.>, <leader>cc or :Harness).
   auto_open = false,
   -- Reload buffers that the agents change on disk.
   autoread = true,
@@ -34,12 +34,12 @@ local defaults = {
 }
 
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":h:h:h")
-local bridge = root .. "/bin/agents-mcp-bridge.mjs"
+local bridge = root .. "/bin/harness-mcp-bridge.mjs"
 
 local config = vim.deepcopy(defaults)
 local tmux_bin = ""
-local socket = "nvim-agents-" .. vim.fn.getpid()
-local session = "agents"
+local socket = "nvim-harness-" .. vim.fn.getpid()
+local session = "harness"
 local pane_id = nil -- Ghostty terminal id of the split
 
 local tmux_conf = [[
@@ -68,7 +68,7 @@ set -g set-clipboard on
 ]]
 
 local function notify(msg, level)
-  vim.notify("agents: " .. msg, level or vim.log.levels.INFO)
+  vim.notify("harness: " .. msg, level or vim.log.levels.INFO)
 end
 
 local function tmux(...)
@@ -340,9 +340,9 @@ function M.send(first, last)
   }, "\n")
   local buf = vim.fn.tempname()
   vim.fn.writefile(vim.split(text, "\n"), buf)
-  local ok, err = tmux("load-buffer", "-b", "nvim-send", buf)
+  local ok, err = tmux("load-buffer", "-b", "harness-send", buf)
   if ok then
-    ok, err = tmux("paste-buffer", "-p", "-d", "-b", "nvim-send", "-t", session)
+    ok, err = tmux("paste-buffer", "-p", "-d", "-b", "harness-send", "-t", session)
   end
   vim.fn.delete(buf)
   if not ok then
@@ -365,7 +365,7 @@ function M.setup(opts)
     return notify("only macOS with Ghostty is supported", vim.log.levels.ERROR)
   end
 
-  vim.api.nvim_create_user_command("Agent", function(cmd)
+  vim.api.nvim_create_user_command("Harness", function(cmd)
     M.open(cmd.args)
   end, {
     nargs = "?",
@@ -374,7 +374,7 @@ function M.setup(opts)
     end,
     desc = "Open the agent split, optionally switching to a harness",
   })
-  vim.api.nvim_create_user_command("AgentSend", function(cmd)
+  vim.api.nvim_create_user_command("HarnessSend", function(cmd)
     M.send(cmd.line1, cmd.line2)
   end, { range = true, desc = "Send the range to the visible harness" })
 
@@ -382,10 +382,10 @@ function M.setup(opts)
     vim.keymap.set({ "n", "i" }, config.keys.pick, M.pick, { desc = "Pick agent harness" })
   end
   if config.keys.send then
-    vim.keymap.set("x", config.keys.send, ":AgentSend<cr>", { silent = true, desc = "Send selection to agent" })
+    vim.keymap.set("x", config.keys.send, ":HarnessSend<cr>", { silent = true, desc = "Send selection to agent" })
   end
 
-  local group = vim.api.nvim_create_augroup("Agents", { clear = true })
+  local group = vim.api.nvim_create_augroup("Harness", { clear = true })
 
   if config.autoread then
     vim.o.autoread = true

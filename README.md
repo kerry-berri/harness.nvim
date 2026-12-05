@@ -1,4 +1,4 @@
-# agents.nvim
+# harness.nvim
 
 Run coding agents (Claude Code, Codex, OpenCode) in a Ghostty split next to
 Neovim, Cursor-style. Click **+** in the pane's thin tab bar to add an agent
@@ -40,7 +40,7 @@ Every agent can see what you're doing in Neovim:
 
 ```lua
 {
-  "kerry-berri/agents.nvim",
+  "kerry-berri/harness.nvim",
   event = "VimEnter",
   dependencies = {
     {
@@ -62,10 +62,10 @@ Every agent can see what you're doing in Neovim:
 | click `+`        | add an agent (Claude Code / Codex / OpenCode)          |
 | `<C-.>`          | pick an agent to add or switch to, and focus the pane  |
 | `<leader>cc`     | send the visual selection to the visible agent         |
-| `:Agent [name]`  | open the split, optionally switching to an agent       |
-| `:AgentSend`     | send a range to the visible agent                      |
+| `:Harness [name]` | open the split, optionally switching to an agent       |
+| `:HarnessSend`   | send a range to the visible agent                      |
 
-Nothing starts until you pick an agent (`<C-.>`, `<leader>cc` or `:Agent`).
+Nothing starts until you pick an agent (`<C-.>`, `<leader>cc` or `:Harness`).
 The split closes when the last agent exits or Neovim quits. Set
 `auto_open = true` to start the first installed agent with Neovim.
 

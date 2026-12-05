@@ -25,7 +25,7 @@ const ALLOWED = new Set([
 ]);
 
 const fail = (msg) => {
-  process.stderr.write(`agents-mcp-bridge: ${msg}\n`);
+  process.stderr.write(`harness-mcp-bridge: ${msg}\n`);
   process.exit(1);
 };
 
