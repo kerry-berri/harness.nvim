@@ -59,6 +59,7 @@ Every agent can see what you're doing in Neovim:
 | Key / command    | What it does                                           |
 | ---------------- | ------------------------------------------------------ |
 | click a tab      | switch agent                                           |
+| click `×`        | close an agent tab (middle-click also works)           |
 | click `+`        | add an agent (Claude Code / Codex / OpenCode)          |
 | `<C-.>`          | pick an agent to add or switch to, and focus the pane  |
 | `<leader>cc`     | send the visual selection to the visible agent         |

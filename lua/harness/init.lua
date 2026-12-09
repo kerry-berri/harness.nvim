@@ -48,10 +48,10 @@ set -g status-position top
 set -g status-justify left
 set -g status-left ""
 set -g status-right ""
-set -g status-format[0] "#[align=left]#{W:#[range=window|#{window_index}]#{T:window-status-format}#[norange default],#[range=window|#{window_index}]#{T:window-status-current-format}#[norange default]}#[range=user|plus fg=default]  +  #[norange default]"
+set -g status-format[0] "#[align=left]#{W:#[range=window|#{window_index}]#{T:window-status-format}#[norange default]#[range=user|close_#{window_index} fg=colour244]× #[norange default] ,#[range=window|#{window_index}]#{T:window-status-current-format}#[norange default]#[range=user|close_#{window_index} fg=colour244]× #[norange default] }#[range=user|plus fg=default]  +  #[norange default]"
 set -g status-style "bg=default,fg=colour244"
-set -g window-status-format "  #W  "
-set -g window-status-current-format "  #[bold,fg=default]● #W  "
+set -g window-status-format "  #W "
+set -g window-status-current-format "  #[bold,fg=default]● #W "
 set -g window-status-separator ""
 set -g mouse on
 set -g allow-rename off
@@ -109,8 +109,12 @@ end
 local function launch(name)
   local cmd = vim.list_extend({ vim.fn.exepath(name) }, vim.deepcopy(config.args[name] or {}))
   local env = {}
+  local unset = {}
   local port = ide_port()
   local node = vim.fn.exepath("node")
+  if name ~= "claude" then
+    table.insert(unset, "CLAUDE_CODE_SSE_PORT")
+  end
   if port then
     if name == "claude" then
       env.CLAUDE_CODE_SSE_PORT = port
@@ -138,11 +142,20 @@ local function launch(name)
       })
     end
   end
-  local flags = {}
-  for k, v in pairs(env) do
-    vim.list_extend(flags, { "-e", k .. "=" .. v })
+  local parts = {}
+  local keys = vim.tbl_keys(env)
+  table.sort(keys)
+  if #keys > 0 or #unset > 0 then
+    table.insert(parts, "/usr/bin/env")
+    for _, k in ipairs(unset) do
+      vim.list_extend(parts, { "-u", k })
+    end
+    for _, k in ipairs(keys) do
+      table.insert(parts, k .. "=" .. env[k])
+    end
   end
-  return table.concat(vim.tbl_map(vim.fn.shellescape, cmd), " "), flags
+  vim.list_extend(parts, cmd)
+  return table.concat(vim.tbl_map(vim.fn.shellescape, parts), " ")
 end
 
 local function session_alive()
@@ -161,11 +174,10 @@ end
 
 -- tmux arguments that start `name` in a window of that name.
 local function window_args(name)
-  local cmd, env = launch(name)
-  return vim.list_extend(vim.list_extend({ "-n", name, "-c", vim.fn.getcwd() }, env), { cmd })
+  return { "-n", name, "-c", vim.fn.getcwd(), launch(name) }
 end
 
--- Mouse bindings: click a tab to switch, click + for the add-agent menu.
+-- Mouse bindings: click a tab to switch, click × (or middle-click) to close, click + to add.
 local function mouse_bindings()
   local items = {}
   for i, name in ipairs(config.harnesses) do
@@ -178,12 +190,19 @@ local function mouse_bindings()
       vim.list_extend(items, { tq("-" .. label(name) .. " (not installed)"), '""', '""' })
     end
   end
+  local kill_win = table.concat(vim.tbl_map(vim.fn.shellescape, { tmux_bin, "-L", socket, "kill-window", "-t" }), " ")
+    .. " " .. vim.fn.shellescape(session .. ":") .. "#{s/^close_//:mouse_status_range}"
   return {
     "bind -n MouseDown1Status if -F '#{==:#{mouse_status_range},plus}' {",
     '  display-menu -O -T "#[align=centre] Add agent " -x M -y S ' .. table.concat(items, " "),
     "} {",
-    "  select-window -t =",
+    "  if -F '#{m:close_*,#{mouse_status_range}}' {",
+    "    run-shell -b " .. tq(kill_win),
+    "  } {",
+    "    select-window -t =",
+    "  }",
     "}",
+    "bind -n MouseDown2Status kill-window -t =",
   }
 end
 
@@ -222,6 +241,20 @@ local function focus_pane()
   ghostty({
     'tell application "Ghostty" to focus (first terminal whose id is ' .. applescript_string(pane_id) .. ")",
   })
+end
+
+local function close_pane()
+  if not pane_id then
+    return
+  end
+  ghostty({
+    'tell application "Ghostty"',
+    "  try",
+    "    close (first terminal whose id is " .. applescript_string(pane_id) .. ")",
+    "  end try",
+    "end tell",
+  })
+  pane_id = nil
 end
 
 local function ghostty_font_size()
@@ -402,8 +435,10 @@ function M.setup(opts)
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = group,
     callback = function()
-      -- Killing the server ends the attach, which closes the Ghostty split.
-      tmux("kill-server")
+      -- Kill the session cleanly so `tmux attach` exits 0 (unlike kill-server,
+      -- which exits 1 and can leave the Ghostty split open), then close the split.
+      tmux("kill-session", "-t", session)
+      close_pane()
     end,
   })
 
