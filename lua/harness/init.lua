@@ -2,8 +2,9 @@
 --
 -- The split runs a private tmux session with one window per harness, so all
 -- of them keep running but only one is visible. The thin tab bar at the top
--- of the pane is tmux's status line: click a tab to switch, click + to add
--- an agent from a dropdown. The split closes when the last agent exits.
+-- of the pane is tmux's status line: click a tab to switch, click × to close,
+-- click + to add an agent from a dropdown. The split stays open with 0 tabs
+-- when the last agent closes, and closes when Neovim quits.
 --
 -- Editor awareness: claudecode.nvim runs Claude Code's IDE server inside
 -- Neovim. claude connects to it natively (selection, diagnostics, diffs);
@@ -21,8 +22,8 @@ local defaults = {
   args = {},
   -- Fraction of the window the agent split takes.
   width = 0.33,
-  -- Start the first installed harness when Neovim starts. When false
-  -- nothing starts until you pick one (<C-.>, <leader>cc or :Harness).
+  -- Open the empty split (with just +) when Neovim starts. When false
+  -- nothing opens until you pick one (<C-.>, <leader>cc or :Harness).
   auto_open = false,
   -- Reload buffers that the agents change on disk.
   autoread = true,
@@ -40,6 +41,8 @@ local config = vim.deepcopy(defaults)
 local tmux_bin = ""
 local socket = "nvim-harness-" .. vim.fn.getpid()
 local session = "harness"
+local empty_window = "_empty"
+local empty_cmd = [[printf '\033[?25l\n  \033[2mClick + above or press Ctrl-. in Neovim to add an agent\033[0m'; exec tail -f /dev/null]]
 local pane_id = nil -- Ghostty terminal id of the split
 
 local tmux_conf = [[
@@ -48,15 +51,17 @@ set -g status-position top
 set -g status-justify left
 set -g status-left ""
 set -g status-right ""
-set -g status-format[0] "#[align=left]#{W:#[range=window|#{window_index}]#{T:window-status-format}#[norange default]#[range=user|close_#{window_index} fg=colour244]× #[norange default] ,#[range=window|#{window_index}]#{T:window-status-current-format}#[norange default]#[range=user|close_#{window_index} fg=colour244]× #[norange default] }#[range=user|plus fg=default]  +  #[norange default]"
+set -g status-format[0] "#[align=left]#{W:#{?#{==:#{window_name},_empty},,#[range=window|#{window_index}]#{T:window-status-format}#[norange default]#[range=user|close_#{window_index} fg=colour244]× #[norange default] },#{?#{==:#{window_name},_empty},,#[range=window|#{window_index}]#{T:window-status-current-format}#[norange default]#[range=user|close_#{window_index} fg=colour244]× #[norange default] }}#[range=user|plus fg=default]  +  #[norange default]"
 set -g status-style "bg=default,fg=colour244"
 set -g window-status-format "  #W "
-set -g window-status-current-format "  #[bold,fg=default]● #W "
+set -g window-status-current-format "  #[bold fg=default]● #W "
 set -g window-status-separator ""
 set -g mouse on
 set -g allow-rename off
 set -g automatic-rename off
 set -g base-index 1
+set -g renumber-windows on
+set -g remain-on-exit on
 set -s escape-time 0
 set -g focus-events on
 set -g history-limit 50000
@@ -164,12 +169,20 @@ end
 
 local function windows()
   local ok, out = tmux("list-windows", "-t", session, "-F", "#{window_name}")
-  return ok and vim.split(out, "\n", { trimempty = true }) or {}
+  if not ok then
+    return {}
+  end
+  return vim.tbl_filter(function(w)
+    return w ~= empty_window
+  end, vim.split(out, "\n", { trimempty = true }))
 end
 
 local function active_window()
   local ok, out = tmux("display-message", "-p", "-t", session, "#{window_name}")
-  return ok and out or nil
+  if not ok or out == empty_window then
+    return nil
+  end
+  return out
 end
 
 -- tmux arguments that start `name` in a window of that name.
@@ -177,8 +190,14 @@ local function window_args(name)
   return { "-n", name, "-c", vim.fn.getcwd(), launch(name) }
 end
 
--- Mouse bindings: click a tab to switch, click × (or middle-click) to close, click + to add.
-local function mouse_bindings()
+local function empty_window_args()
+  return { "-n", empty_window, "-c", vim.fn.getcwd(), empty_cmd }
+end
+
+-- Mouse bindings and lifecycle hooks: click a tab to switch, click × (or
+-- middle-click) to close, click + to add. Closing or exiting the last agent
+-- falls back to a hidden placeholder window so the split stays open with 0 tabs.
+local function tmux_bindings()
   local items = {}
   for i, name in ipairs(config.harnesses) do
     if installed(name) then
@@ -190,26 +209,49 @@ local function mouse_bindings()
       vim.list_extend(items, { tq("-" .. label(name) .. " (not installed)"), '""', '""' })
     end
   end
+  local new_empty = "new-window -d -t " .. session .. " -n " .. empty_window .. " " .. tq(empty_cmd)
   local kill_win = table.concat(vim.tbl_map(vim.fn.shellescape, { tmux_bin, "-L", socket, "kill-window", "-t" }), " ")
     .. " " .. vim.fn.shellescape(session .. ":") .. "#{s/^close_//:mouse_status_range}"
   return {
+    "set-hook -g after-new-window {",
+    '  if -F "#{&&:#{!=:#{window_name},' .. empty_window .. '},#{m:*|' .. empty_window .. '|*,|#{W:#{window_name}|,#{window_name}|}}}" {',
+    "    kill-window -t " .. session .. ":" .. empty_window,
+    "  }",
+    "}",
+    "set-hook -g pane-died {",
+    '  if -F "#{!=:#{window_name},' .. empty_window .. '}" {',
+    '    if -F "#{<=:#{session_windows},1}" {',
+    "      " .. new_empty,
+    "    }",
+    "    kill-window",
+    "  }",
+    "}",
     "bind -n MouseDown1Status if -F '#{==:#{mouse_status_range},plus}' {",
     '  display-menu -O -T "#[align=centre] Add agent " -x M -y S ' .. table.concat(items, " "),
     "} {",
     "  if -F '#{m:close_*,#{mouse_status_range}}' {",
+    '    if -F "#{<=:#{session_windows},1}" {',
+    "      " .. new_empty,
+    "    }",
     "    run-shell -b " .. tq(kill_win),
     "  } {",
     "    select-window -t =",
     "  }",
     "}",
-    "bind -n MouseDown2Status kill-window -t =",
+    "bind -n MouseDown2Status if -F '#{==:#{mouse_status_range},window}' {",
+    '  if -F "#{<=:#{session_windows},1}" {',
+    "    " .. new_empty,
+    "  }",
+    "  kill-window -t =",
+    "}",
   }
 end
 
 local function create_session(name)
   local conf = vim.fn.tempname()
-  vim.fn.writefile(vim.list_extend(vim.split(tmux_conf, "\n"), mouse_bindings()), conf)
-  local ok, err = tmux("-f", conf, "new-session", "-d", "-s", session, unpack(window_args(name)))
+  vim.fn.writefile(vim.list_extend(vim.split(tmux_conf, "\n"), tmux_bindings()), conf)
+  local args = name and window_args(name) or empty_window_args()
+  local ok, err = tmux("-f", conf, "new-session", "-d", "-s", session, unpack(args))
   if not ok then
     notify("could not start tmux: " .. err, vim.log.levels.ERROR)
   end
@@ -311,7 +353,11 @@ function M.open(name)
     if not ensure(name) then
       return
     end
-  elseif not session_alive() then
+  elseif #windows() == 0 then
+    if not session_alive() then
+      create_session()
+      open_pane(false)
+    end
     return M.pick()
   end
   if open_pane(false) then
@@ -335,7 +381,7 @@ function M.pick(on_done)
   }, function(choice)
     if choice then
       M.open(choice)
-      if on_done and session_alive() then
+      if on_done and #windows() > 0 then
         on_done(choice)
       end
     end
@@ -345,7 +391,7 @@ end
 --- Send lines to the visible harness, then focus it. claude gets them as an
 --- IDE at-mention; the others get a bracketed paste.
 function M.send(first, last)
-  if not session_alive() then
+  if #windows() == 0 then
     -- Nothing running yet: pick an agent, then send once it has started.
     local buf = vim.api.nvim_get_current_buf()
     return M.pick(function()
@@ -443,12 +489,8 @@ function M.setup(opts)
   })
 
   if config.auto_open and #vim.api.nvim_list_uis() > 0 and vim.env.TERM_PROGRAM == "ghostty" then
-    for _, name in ipairs(config.harnesses) do
-      if installed(name) then
-        ensure(name)
-        open_pane(false)
-        break
-      end
+    if create_session() then
+      open_pane(false)
     end
   end
 end

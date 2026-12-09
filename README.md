@@ -66,9 +66,9 @@ Every agent can see what you're doing in Neovim:
 | `:Harness [name]` | open the split, optionally switching to an agent       |
 | `:HarnessSend`   | send a range to the visible agent                      |
 
-Nothing starts until you pick an agent (`<C-.>`, `<leader>cc` or `:Harness`).
-The split closes when the last agent exits or Neovim quits. Set
-`auto_open = true` to start the first installed agent with Neovim.
+The split stays open with 0 tabs when you close the last agent so you can
+click `+` to start another, and closes when Neovim quits. Set `auto_open = true`
+to open the empty split with Neovim.
 
 ## Options
 
@@ -78,7 +78,7 @@ The split closes when the last agent exits or Neovim quits. Set
   labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode" },
   args = {},             -- extra arguments per harness
   width = 0.33,          -- fraction of the window for the split
-  auto_open = false,     -- start the first installed agent on startup
+  auto_open = false,     -- open the empty split on startup
   autoread = true,       -- reload buffers the agents change
   keys = { pick = "<C-.>", send = "<leader>cc" }, -- false to disable
 }
