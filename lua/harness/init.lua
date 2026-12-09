@@ -180,7 +180,7 @@ local function mouse_bindings()
   end
   return {
     "bind -n MouseDown1Status if -F '#{==:#{mouse_status_range},plus}' {",
-    '  display-menu -T "#[align=centre] Add agent " -x M -y S ' .. table.concat(items, " "),
+    '  display-menu -O -T "#[align=centre] Add agent " -x M -y S ' .. table.concat(items, " "),
     "} {",
     "  select-window -t =",
     "}",
