@@ -17,7 +17,10 @@ local defaults = {
   -- Harnesses offered in the + menu and the picker, in order.
   harnesses = { "claude", "codex", "opencode" },
   -- Display names in the menu.
-  labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode" },
+  labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode", pi = "Pi" },
+  -- Command that starts a harness, when it is not just its name, e.g.
+  -- { claude = { "lite", "claude" } }.
+  commands = {},
   -- Extra arguments per harness, e.g. { opencode = { "--auto" } }.
   args = {},
   -- Fraction of the window the agent split takes.
@@ -90,8 +93,12 @@ local function ghostty(lines)
   return vim.v.shell_error == 0, vim.trim(out)
 end
 
+local function command(name)
+  return vim.deepcopy(config.commands[name] or { name })
+end
+
 local function installed(name)
-  return vim.fn.exepath(name) ~= ""
+  return vim.fn.exepath(command(name)[1]) ~= ""
 end
 
 local function label(name)
@@ -112,7 +119,9 @@ end
 
 -- Command line and environment that point a harness at this Neovim.
 local function launch(name)
-  local cmd = vim.list_extend({ vim.fn.exepath(name) }, vim.deepcopy(config.args[name] or {}))
+  local cmd = command(name)
+  cmd[1] = vim.fn.exepath(cmd[1])
+  vim.list_extend(cmd, config.args[name] or {})
   local env = {}
   local unset = {}
   local port = ide_port()

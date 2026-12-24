@@ -75,7 +75,8 @@ to open the empty split with Neovim.
 ```lua
 {
   harnesses = { "claude", "codex", "opencode" }, -- offered in the + menu, in order
-  labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode" },
+  labels = { claude = "Claude Code", codex = "Codex", opencode = "OpenCode", pi = "Pi" },
+  commands = {},         -- command per harness, e.g. { claude = { "lite", "claude" } }
   args = {},             -- extra arguments per harness
   width = 0.33,          -- fraction of the window for the split
   auto_open = false,     -- open the empty split on startup
