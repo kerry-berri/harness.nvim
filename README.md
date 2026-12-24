@@ -68,7 +68,8 @@ Every agent can see what you're doing in Neovim:
 
 The split stays open with 0 tabs when you close the last agent so you can
 click `+` to start another, and closes when Neovim quits. Set `auto_open = true`
-to open the empty split with Neovim.
+to open the empty split with Neovim, or `auto_open = "claude"` to start an
+agent in it.
 
 ## Options
 
@@ -79,7 +80,7 @@ to open the empty split with Neovim.
   commands = {},         -- command per harness, e.g. { claude = { "lite", "claude" } }
   args = {},             -- extra arguments per harness
   width = 0.33,          -- fraction of the window for the split
-  auto_open = false,     -- open the empty split on startup
+  auto_open = false,     -- open the empty split on startup, or a harness name to start it
   autoread = true,       -- reload buffers the agents change
   keys = { pick = "<C-.>", send = "<leader>cc" }, -- false to disable
 }

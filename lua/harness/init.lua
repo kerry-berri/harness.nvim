@@ -25,7 +25,8 @@ local defaults = {
   args = {},
   -- Fraction of the window the agent split takes.
   width = 0.33,
-  -- Open the empty split (with just +) when Neovim starts. When false
+  -- Open the empty split (with just +) when Neovim starts, or set a harness
+  -- name, e.g. "claude", to open the split with it running. When false
   -- nothing opens until you pick one (<C-.>, <leader>cc or :Harness).
   auto_open = false,
   -- Reload buffers that the agents change on disk.
@@ -498,7 +499,12 @@ function M.setup(opts)
   })
 
   if config.auto_open and #vim.api.nvim_list_uis() > 0 and vim.env.TERM_PROGRAM == "ghostty" then
-    if create_session() then
+    local name = type(config.auto_open) == "string" and config.auto_open or nil
+    if name and not installed(name) then
+      notify(label(name) .. " is not installed", vim.log.levels.ERROR)
+      name = nil
+    end
+    if create_session(name) then
       open_pane(false)
     end
   end
