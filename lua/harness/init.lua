@@ -94,11 +94,22 @@ local function ghostty(lines)
   return vim.v.shell_error == 0, vim.trim(out)
 end
 
+local function is_terminal(name)
+  return name == "terminal"
+end
+
 local function command(name)
+  if is_terminal(name) then
+    local shell = vim.env.SHELL ~= "" and vim.env.SHELL or "/bin/zsh"
+    return { shell, "-l" }
+  end
   return vim.deepcopy(config.commands[name] or { name })
 end
 
 local function installed(name)
+  if is_terminal(name) then
+    return true
+  end
   return vim.fn.exepath(command(name)[1]) ~= ""
 end
 
@@ -123,6 +134,10 @@ local function launch(name)
   local cmd = command(name)
   cmd[1] = vim.fn.exepath(cmd[1])
   vim.list_extend(cmd, config.args[name] or {})
+  if is_terminal(name) then
+    local parts = vim.tbl_map(vim.fn.shellescape, cmd)
+    return "exec " .. table.concat(parts, " ")
+  end
   local env = {}
   local unset = {}
   local port = ide_port()
@@ -386,7 +401,8 @@ function M.pick(on_done)
     prompt = "Agent",
     format_item = function(name)
       local mark = name == active and "● " or running[name] and "○ " or "+ "
-      return mark .. label(name) .. (installed(name) and "" or "  (not installed)")
+      local suffix = (not is_terminal(name) and not installed(name)) and "  (not installed)" or ""
+      return mark .. label(name) .. suffix
     end,
   }, function(choice)
     if choice then
